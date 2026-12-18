@@ -1,7 +1,4 @@
-/* Collegamento al Realtime Database di Firebase, senza librerie: solo fetch ed EventSource.
-   Tutti i dati di una coppia stanno sotto  <database>/houses/<codice casa>.
-   - lettura in diretta: flusso di eventi (put / patch), ogni cambio arriva subito all'altro telefono
-   - scrittura: un'unica PATCH su più percorsi, quindi atomica (tutto o niente) */
+/* Realtime Database di Firebase via REST: lettura con EventSource (put/patch), scrittura con una PATCH su più percorsi (atomica). */
 (function () {
   'use strict';
   const L = window.ContiLogic;
@@ -57,7 +54,7 @@
     }
 
     async function whyClosed() {
-      // EventSource non dice perché si è chiuso: lo chiediamo con una richiesta normale
+      // EventSource non espone lo stato HTTP
       const r = await probe(cfg);
       setStatus(r === 'denied' ? 'denied' : 'offline');
     }
@@ -83,7 +80,7 @@
       };
     }
 
-    // Il telefono "addormenta" il flusso in tasca: al ritorno si riapre per avere subito i dati veri.
+    // in tasca il flusso si addormenta: al ritorno si riapre
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') connect(); });
     window.addEventListener('online', connect);
 
@@ -103,7 +100,7 @@
       stop() { stopped = true; if (es) es.close(); clearTimeout(retry); },
       get tree() { return tree; },
 
-      /** Applica subito a schermo e scrive sul database; se la scrittura fallisce torna com'era e lancia l'errore. */
+      /** Applica subito e scrive; se fallisce, ripristina e rilancia. */
       async patch(updates) {
         const before = JSON.stringify(tree);
         for (const [path, value] of Object.entries(updates)) tree = L.setPath(tree, L.splitPath(path), value);

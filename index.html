@@ -28,12 +28,11 @@
   <section id="view-loading" class="center" aria-live="polite">
     <div class="skeleton"></div>
     <p>Apro i conti…</p>
-    <p id="loading-note" hidden>Ci sto mettendo più del solito. Controlla la connessione.</p>
+    <p id="loading-note" hidden>Connessione lenta…</p>
   </section>
 
   <section id="view-setup" class="setup" hidden>
     <h1>Collega il database</h1>
-    <p class="lead">I vostri conti stanno in un piccolo database gratuito tutto vostro, su Firebase. Si fa una volta sola, in cinque minuti, e solo da uno di voi due.</p>
     <ol class="steps">
       <li>Apri <a href="https://console.firebase.google.com" target="_blank" rel="noopener">console.firebase.google.com</a>, premi <b>Crea un progetto</b> e dagli un nome. Google Analytics puoi spegnerlo.</li>
       <li>Nel menu a sinistra scegli <b>Build</b>, poi <b>Realtime Database</b> e <b>Crea database</b>. Scegli una sede in Europa e parti in <b>modalità bloccata</b>.</li>
@@ -52,7 +51,6 @@
     </form>
     <details class="invite-box">
       <summary>Mi hanno mandato un invito</summary>
-      <p>Di solito basta aprire il link che hai ricevuto. Se questa pagina non lo ha preso (succede aprendola dall’icona sulla Home), incollalo qui.</p>
       <form id="invite-form" novalidate>
         <label class="sr" for="f-invite">Link d’invito</label>
         <input class="input" id="f-invite" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Incolla il link d’invito">
@@ -63,21 +61,19 @@
   </section>
 
   <section id="view-fatal" class="center" hidden>
-    <h1>Il database non lascia entrare</h1>
-    <p>Controlla di aver incollato le regole e premuto <b>Pubblica</b> nella scheda Regole di Firebase, poi ricarica la pagina.</p>
+    <h1>Accesso negato dal database</h1>
+    <p>Pubblica le regole nella scheda <b>Regole</b> di Firebase, poi ricarica.</p>
     <button class="btn-link" id="fatal-reset" type="button">Collega un altro database</button>
   </section>
 
   <section id="view-full" class="center" hidden>
     <h1>Chi sei?</h1>
-    <p>Questi conti hanno già due persone. Se sei una di loro, per esempio con un telefono nuovo, scegli chi sei.</p>
     <div class="who" id="full-choices"></div>
   </section>
 
   <section id="view-name" class="welcome" hidden>
     <span class="mark" aria-hidden="true"><i></i><i></i></span>
     <h1>Come ti chiami?</h1>
-    <p>Il nome compare accanto alle spese che paghi e lo vede solo l’altra persona.</p>
     <form id="name-form" novalidate>
       <label class="sr" for="f-name">Il tuo nome</label>
       <input class="input" id="f-name" type="text" maxlength="24" autocomplete="given-name" placeholder="Il tuo nome" enterkeyhint="done">
@@ -150,7 +146,6 @@
 <dialog id="settle-dlg" aria-labelledby="settle-title">
   <div class="dlg">
     <h2 class="settle-title" id="settle-title"></h2>
-    <p class="lead" id="settle-text"></p>
     <div class="dlg-actions">
       <button class="btn btn-primary" id="settle-yes" type="button">Sì, saldato</button>
       <button class="btn btn-soft" id="settle-no" type="button">Non ancora</button>

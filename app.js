@@ -1,10 +1,8 @@
-/* Conti di casa: interfaccia.
-   Dati sotto  houses/<casa>  nel Realtime Database (vedi store.js):
-     people/<id>        { name, joinedAt }                       una per persona, massimo due
-     open/<id>          { title, amount, paidBy, split, date, createdAt, createdBy }   spese da saldare
-     settlements/<id>   { at, by, amount, from, to, count, items: { <id>: spesa } }    saldi chiusi, con le loro spese
-   Chi sei lo ricorda questo telefono (localStorage): non ci sono account.
-   Gli importi sono centesimi interi. La logica dei soldi sta in logic.js. */
+/* Dati in houses/<casa>:
+     people/<id>       { name, joinedAt }
+     open/<id>         { title, amount, paidBy, split, date, createdAt, createdBy }
+     settlements/<id>  { at, by, amount, from, to, count, items: { <id>: spesa } }
+   Importi in centesimi. Chi sei lo ricorda il telefono (localStorage). */
 (function () {
   'use strict';
 
@@ -28,7 +26,6 @@
 
   const CHIPS = ['Spesa', 'Affitto', 'Luce', 'Gas', 'Internet', 'Cena fuori'];
 
-  /* ---------- memoria del telefono ---------- */
   const lsGet = (k) => { try { return localStorage.getItem(k); } catch (_) { return null; } };
   const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (_) { /* archivio bloccato: si riconfigura a ogni apertura */ } };
   const lsDel = (k) => { try { localStorage.removeItem(k); } catch (_) { /* niente da togliere */ } };
@@ -46,11 +43,10 @@
     editId: null, formOpen: false, delArmed: false, confirmReopen: null,
   };
 
-  /* ---------- persone ---------- */
   const sortedPeople = () => [...S.people].sort((a, b) => (a.joinedAt || 0) - (b.joinedAt || 0) || (a.id < b.id ? -1 : 1));
   const meP = () => (S.me && S.people.find((p) => p.id === S.me)) || null;
   const otherP = () => sortedPeople().find((p) => p.id !== S.me) || null;
-  // il colore dipende solo dall'ordine di arrivo: lo stesso su entrambi i telefoni
+  // colore per ordine di arrivo: uguale su entrambi i telefoni
   const colorOf = (id) => (sortedPeople().findIndex((p) => p.id === id) === 1 ? 'b' : 'a');
   const nameOf = (id) => (id === S.me ? 'Tu' : (S.people.find((p) => p.id === id) || {}).name || 'L’altra persona');
   const initial = (name) => ([...String(name || '?').trim()][0] || '?').toUpperCase();
@@ -60,7 +56,6 @@
   };
   const inviteLink = () => L.buildInvite(location.href, S.cfg);
 
-  /* ---------- date ---------- */
   const todayYmd = () => L.ymdLocal(new Date());
   function dayLabel(ymd) {
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd || '');
@@ -75,9 +70,8 @@
     return new Intl.DateTimeFormat('it-IT', opts).format(d);
   }
   const byDateDesc = (a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt || 0) - (a.createdAt || 0);
-  const stripId = (e) => { const { id, ...rest } = e; return rest; }; // eslint-disable-line no-unused-vars
+  const stripId = (e) => { const { id, ...rest } = e; return rest; };
 
-  /* ---------- messaggi ---------- */
   let toastTimer = 0;
   function toast(msg, ms = 3200) {
     const el = $('#toast');
@@ -101,7 +95,6 @@
     return ok;
   }
 
-  /* ---------- disegno ---------- */
   let raf = 0;
   function render() {
     if (raf) return;
@@ -155,8 +148,8 @@
     const sum = L.summarize(S.open, S.me);
     let html = '<div class="stack">';
 
-    if (S.status === 'denied') html += '<div class="banner" role="alert">Il database non lascia entrare. Controlla di aver pubblicato le regole (punto 3 della configurazione).</div>';
-    else if (S.status === 'offline') html += '<div class="banner">Sei offline: vedi gli ultimi dati salvati su questo telefono. Le modifiche partono solo con la connessione.</div>';
+    if (S.status === 'denied') html += '<div class="banner" role="alert">Accesso negato dal database. Controlla le regole su Firebase.</div>';
+    else if (S.status === 'offline') html += '<div class="banner">Sei offline. Vedi l’ultima copia salvata.</div>';
 
     html += o ? heroHtml(sum, o) : waitingHtml();
     if (o) html += listHtml(sum);
@@ -178,8 +171,7 @@
   function waitingHtml() {
     return `<section class="hero">
       <div class="hero-top"><span class="pill even">In attesa</span></div>
-      <p class="hero-sub">Manca l’altra persona</p>
-      <p class="hero-note">Manda questo link all’altra persona: quando lo apre e scrive il proprio nome, potete iniziare.</p>
+      <p class="hero-sub">Manda il link all’altra persona</p>
       <div class="invite-actions">
         <button class="btn btn-hero" type="button" data-act="copy-link">Copia il link</button>
         ${navigator.share ? '<button class="btn btn-ghost-hero" type="button" data-act="share-link">Condividi…</button>' : ''}
@@ -194,7 +186,6 @@
       return `<section class="hero">
         <div class="hero-top"><span class="pill even">Tutto saldato</span></div>
         <p class="hero-even">Siete pari</p>
-        <p class="hero-note">Nessuna spesa da saldare. Quando qualcuno paga qualcosa, aggiungila con il tasto in basso.</p>
       </section>`;
     }
     const net = sum.net;
@@ -256,7 +247,7 @@
   }
 
   function listHtml(sum) {
-    if (!S.open.length) return ''; // la scheda in alto dice già "Siete pari"
+    if (!S.open.length) return '';
     const items = [...S.open].sort(byDateDesc);
     return `<section class="block">
       <div class="block-head"><h2>Da saldare</h2><span>Totale ${esc(fmt(sum.total))}</span></div>
@@ -309,7 +300,6 @@
     return html + '</section>';
   }
 
-  /* ---------- dati ---------- */
   function validExpenses(map) {
     return Object.entries(map || {})
       .map(([id, e]) => ({ id, ...e }))
@@ -345,7 +335,6 @@
     render();
   }
 
-  /* ---------- prima configurazione e inviti ---------- */
   const RULES = `{
   "rules": {
     "houses": {
@@ -357,11 +346,11 @@
   }
 }`;
   $('#rules').textContent = RULES;
-  $('#copy-rules').addEventListener('click', async () => toast((await copyText(RULES)) ? 'Regole copiate' : 'Non riesco a copiare: selezionale a mano'));
+  $('#copy-rules').addEventListener('click', async () => toast((await copyText(RULES)) ? 'Regole copiate' : 'Copia non riuscita'));
 
   function adopt(cfg) {
     saveCfg(cfg);
-    history.replaceState(null, '', L.buildInvite(location.href, cfg)); // il link resta nella barra: "Aggiungi a Home" lo porta con sé
+    history.replaceState(null, '', L.buildInvite(location.href, cfg)); // il link resta nella barra: "Aggiungi a Home" lo salva
     connectHouse(cfg);
   }
 
@@ -372,15 +361,15 @@
     const fail = (msg) => { err.textContent = msg; err.hidden = false; };
     err.hidden = true;
     const db = L.normalizeDbUrl($('#f-db').value);
-    if (!db) { fail('Questo non sembra l’indirizzo di un database Firebase. Deve cominciare con https:// e finire con firebasedatabase.app o firebaseio.com.'); return; }
+    if (!db) { fail('Indirizzo non valido: deve finire con firebasedatabase.app o firebaseio.com.'); return; }
     const cfg = { db, house: L.newId(24, rand) };
     btn.disabled = true;
     btn.textContent = 'Controllo…';
     const r = await Store.probe(cfg);
     btn.disabled = false;
     btn.textContent = 'Collega e inizia';
-    if (r === 'denied') { fail('Il database esiste ma non lascia entrare. Incolla le regole del punto 3 e premi Pubblica, poi riprova.'); return; }
-    if (r === 'unreachable') { fail('Non riesco a raggiungere il database. Controlla l’indirizzo e la connessione.'); return; }
+    if (r === 'denied') { fail('Accesso negato: pubblica le regole (punto 3).'); return; }
+    if (r === 'unreachable') { fail('Database non raggiungibile.'); return; }
     adopt(cfg);
   });
 
@@ -388,7 +377,7 @@
     ev.preventDefault();
     const err = $('#invite-err');
     const cfg = L.parseInvite($('#f-invite').value);
-    if (!cfg) { err.textContent = 'Questo non è un link d’invito valido. Copialo per intero.'; err.hidden = false; return; }
+    if (!cfg) { err.textContent = 'Link non valido.'; err.hidden = false; return; }
     err.hidden = true;
     adopt(cfg);
   });
@@ -406,7 +395,6 @@
     if (cfg && (!S.cfg || cfg.house !== S.cfg.house)) { saveCfg(cfg); location.reload(); }
   });
 
-  /* ---------- clic nella pagina ---------- */
   $('#home').addEventListener('click', async (ev) => {
     const t = ev.target.closest('[data-act]');
     if (!t) return;
@@ -424,7 +412,7 @@
         break;
       case 'reopen': reopenClick(t.dataset.sid); break;
       case 'rename': S.renaming = true; S.nameInit = false; render(); break;
-      case 'copy-link': toast((await copyText(inviteLink())) ? 'Link copiato' : 'Non riesco a copiare il link'); break;
+      case 'copy-link': toast((await copyText(inviteLink())) ? 'Link copiato' : 'Copia non riuscita'); break;
       case 'share-link':
         try { await navigator.share({ title: 'Conti di casa', text: 'Dividiamo qui le spese di casa:', url: inviteLink() }); } catch (_) { /* annullato */ }
         break;
@@ -440,12 +428,11 @@
     render();
   });
 
-  /* ---------- nome ---------- */
   $('#name-form').addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const name = $('#f-name').value.trim().slice(0, 24);
     const err = $('#name-err');
-    if (!name) { err.textContent = 'Scrivi il tuo nome per continuare.'; err.hidden = false; $('#f-name').focus(); return; }
+    if (!name) { err.textContent = 'Scrivi il tuo nome.'; err.hidden = false; $('#f-name').focus(); return; }
     if (!meP() && S.people.length >= 2) { S.renaming = false; render(); return; }
     const btn = $('#name-save');
     btn.disabled = true;
@@ -457,7 +444,7 @@
       S.nameInit = false;
       render();
     } catch (_) {
-      err.textContent = 'Non sono riuscito a salvare. Riprova.';
+      err.textContent = 'Non salvato. Riprova.';
       err.hidden = false;
     } finally {
       btn.disabled = false;
@@ -465,7 +452,6 @@
   });
   $('#name-cancel').addEventListener('click', () => { S.renaming = false; render(); });
 
-  /* ---------- finestra spesa ---------- */
   const sheet = $('#sheet');
   const f = {
     amount: $('#f-amount'), title: $('#f-title'), date: $('#f-date'),
@@ -519,7 +505,7 @@
 
     S.formOpen = true;
     if (!sheet.open) sheet.showModal();
-    f.amount.focus(); // dentro il gesto dell'utente, così sul telefono si apre subito la tastiera
+    f.amount.focus(); // nel gesto dell'utente: sul telefono apre la tastiera
   }
 
   function updateSheetUi() {
@@ -528,14 +514,10 @@
     const payerMe = f.paidMe.checked;
     $('#lbl-split-full').textContent = payerMe ? `Tutto per ${o.name}` : 'Tutto per me';
     const cents = L.parseAmount(f.amount.value);
-    if (!cents) {
-      f.preview.textContent = 'Scrivi l’importo per vedere come si divide.';
-      f.preview.classList.remove('on');
-      return;
-    }
+    f.preview.hidden = !cents;
+    if (!cents) return;
     const owed = f.splitFull.checked ? cents : Math.round(cents / 2);
-    f.preview.textContent = payerMe ? `${o.name} ti deve ${fmt(owed)} per questa spesa.` : `Devi ${fmt(owed)} a ${o.name} per questa spesa.`;
-    f.preview.classList.add('on');
+    f.preview.textContent = payerMe ? `${o.name} ti deve ${fmt(owed)}` : `Devi ${fmt(owed)} a ${o.name}`;
   }
   for (const el of [f.amount, f.title, f.paidMe, f.paidOther, f.splitHalf, f.splitFull]) el.addEventListener('input', updateSheetUi);
   for (const el of [f.paidMe, f.paidOther, f.splitHalf, f.splitFull]) el.addEventListener('change', updateSheetUi);
@@ -550,7 +532,7 @@
     const o = otherP();
     const cents = L.parseAmount(f.amount.value);
     if (!cents) {
-      f.err.textContent = 'Scrivi un importo valido, per esempio 12,50.';
+      f.err.textContent = 'Importo non valido.';
       f.err.hidden = false;
       f.amount.focus();
       return;
@@ -568,16 +550,14 @@
     try {
       if (id) {
         const old = S.open.find((e) => e.id === id);
-        if (!old) { toast('Questa spesa è già stata saldata, non si può più modificare.'); return; }
+        if (!old) { toast('Spesa già saldata.'); return; }
         await S.store.patch({ ['open/' + id]: { ...stripId(old), ...payload } });
-        toast('Spesa aggiornata');
       } else {
         const newId = 'e' + Date.now().toString(36) + L.newId(4, rand);
         await S.store.patch({ ['open/' + newId]: { ...payload, createdAt: Date.now(), createdBy: S.me } });
-        toast('Spesa aggiunta');
       }
     } catch (_) {
-      toast('Non sono riuscito a salvare. Riprova.');
+      toast('Non salvata. Riprova.');
       openSheet(raw);
     }
   });
@@ -597,11 +577,10 @@
     }
     const id = S.editId;
     closeSheet();
-    try { await S.store.patch({ ['open/' + id]: null }); toast('Spesa eliminata'); }
-    catch (_) { toast('Non sono riuscito a eliminare. Riprova.'); }
+    try { await S.store.patch({ ['open/' + id]: null }); }
+    catch (_) { toast('Non eliminata. Riprova.'); }
   });
 
-  /* ---------- saldare ---------- */
   const settleDlg = $('#settle-dlg');
   function openSettleDialog() {
     const o = otherP();
@@ -610,15 +589,13 @@
     const amt = fmt(Math.abs(sum.net));
     const n = sum.count;
     $('#settle-title').textContent = sum.net > 0 ? `${o.name} ti ha dato ${amt}?` : sum.net < 0 ? `Hai dato ${amt} a ${o.name}?` : (n === 1 ? 'Chiudere questa spesa?' : `Chiudere queste ${n} spese?`);
-    $('#settle-text').textContent = `${n === 1 ? 'La spesa passa' : `Le ${n} spese passano`} nello storico e il conto riparte da zero.`;
     settleDlg.showModal();
   }
   $('#settle-no').addEventListener('click', () => settleDlg.close());
   settleDlg.addEventListener('click', (ev) => { if (ev.target === settleDlg) settleDlg.close(); });
   $('#settle-yes').addEventListener('click', () => { settleDlg.close(); settle(); });
 
-  // Una sola scrittura: le spese escono da "open" ed entrano nel saldo tutte insieme, oppure non succede niente.
-  // La chiave del saldo dipende dalle spese: se lo toccate in due nello stesso momento, scrivete lo stesso record.
+  // Scrittura unica (atomica). La chiave del saldo deriva dalle spese: due "saldato" insieme scrivono lo stesso record.
   async function settle() {
     const o = otherP();
     if (S.busy || !o || !S.open.length) return;
@@ -632,9 +609,9 @@
       const updates = { ['settlements/' + sid]: rec };
       for (const e of list) updates['open/' + e.id] = null;
       await S.store.patch(updates);
-      toast('Saldato. Il conto riparte da zero.');
+      toast('Saldato');
     } catch (_) {
-      toast('Non sono riuscito a salvare. Controlla la connessione e riprova.', 4200);
+      toast('Non salvato. Controlla la connessione.', 4200);
     } finally {
       S.busy = false;
       render();
@@ -662,22 +639,21 @@
       for (const e of itemsOf(s)) updates['open/' + e.id] = stripId(e);
       await S.store.patch(updates);
       S.expanded.delete(sid);
-      toast('Saldo riaperto: le spese sono di nuovo da saldare.');
+      toast('Saldo riaperto');
     } catch (_) {
-      toast('Non sono riuscito a riaprire il saldo. Riprova.', 4200);
+      toast('Saldo non riaperto. Riprova.', 4200);
     } finally {
       S.busy = false;
       render();
     }
   }
 
-  /* ---------- avvio ---------- */
   function boot() {
     const fromLink = L.parseInvite(location.hash);
     if (fromLink) saveCfg(fromLink);
     const cfg = fromLink || loadCfg();
     if (!cfg) { S.needSetup = true; render(); return; }
-    if (!fromLink) history.replaceState(null, '', L.buildInvite(location.href, cfg)); // così "Aggiungi a Home" salva anche il collegamento
+    if (!fromLink) history.replaceState(null, '', L.buildInvite(location.href, cfg));
     connectHouse(cfg);
   }
   boot();
