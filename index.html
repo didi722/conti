@@ -4,7 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Conti di casa</title>
-<meta name="claude:search" content="Piccola app per due persone che dividono le spese di casa, come Splitwise ma solo per una coppia. Si inseriscono le spese con importo, chi ha pagato e come dividerle; la pagina calcola chi deve quanto all'altro e un pulsante segna tutto come saldato, con uno storico dei saldi. Scheda scura con il saldo in grande, due colori per le due persone.">
+<meta name="description" content="Piccola app per due persone che dividono le spese di casa: si inseriscono le spese e l'app calcola chi deve quanto all'altro.">
+<meta name="theme-color" content="#1a1730">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Conti">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Figtree:wght@400;500;600;700&display=swap">
@@ -23,14 +31,47 @@
     <p id="loading-note" hidden>Ci sto mettendo più del solito. Controlla la connessione.</p>
   </section>
 
+  <section id="view-setup" class="setup" hidden>
+    <h1>Collega il database</h1>
+    <p class="lead">I vostri conti stanno in un piccolo database gratuito tutto vostro, su Firebase. Si fa una volta sola, in cinque minuti, e solo da uno di voi due.</p>
+    <ol class="steps">
+      <li>Apri <a href="https://console.firebase.google.com" target="_blank" rel="noopener">console.firebase.google.com</a>, premi <b>Crea un progetto</b> e dagli un nome. Google Analytics puoi spegnerlo.</li>
+      <li>Nel menu a sinistra scegli <b>Build</b>, poi <b>Realtime Database</b> e <b>Crea database</b>. Scegli una sede in Europa e parti in <b>modalità bloccata</b>.</li>
+      <li>
+        Apri la scheda <b>Regole</b>, sostituisci tutto con queste e premi <b>Pubblica</b>:
+        <pre class="code" id="rules"></pre>
+        <button class="btn btn-soft btn-small" id="copy-rules" type="button">Copia le regole</button>
+      </li>
+      <li>Torna nella scheda <b>Dati</b>, copia l’indirizzo che compare in alto (comincia con https://) e incollalo qui sotto.</li>
+    </ol>
+    <form id="setup-form" novalidate>
+      <label class="sr" for="f-db">Indirizzo del database</label>
+      <input class="input" id="f-db" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://…firebasedatabase.app">
+      <p class="err" id="setup-err" role="alert" hidden></p>
+      <button class="btn btn-primary btn-wide" id="setup-save" type="submit">Collega e inizia</button>
+    </form>
+    <details class="invite-box">
+      <summary>Mi hanno mandato un invito</summary>
+      <p>Di solito basta aprire il link che hai ricevuto. Se questa pagina non lo ha preso (succede aprendola dall’icona sulla Home), incollalo qui.</p>
+      <form id="invite-form" novalidate>
+        <label class="sr" for="f-invite">Link d’invito</label>
+        <input class="input" id="f-invite" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Incolla il link d’invito">
+        <p class="err" id="invite-err" role="alert" hidden></p>
+        <button class="btn btn-soft btn-wide" type="submit">Apri</button>
+      </form>
+    </details>
+  </section>
+
   <section id="view-fatal" class="center" hidden>
-    <h1 id="fatal-title">Non riesco ad aprire i conti</h1>
-    <p id="fatal-text"></p>
+    <h1>Il database non lascia entrare</h1>
+    <p>Controlla di aver incollato le regole e premuto <b>Pubblica</b> nella scheda Regole di Firebase, poi ricarica la pagina.</p>
+    <button class="btn-link" id="fatal-reset" type="button">Collega un altro database</button>
   </section>
 
   <section id="view-full" class="center" hidden>
-    <h1>Qui c’è già una coppia</h1>
-    <p>Questi conti sono per due persone e i posti sono già presi.</p>
+    <h1>Chi sei?</h1>
+    <p>Questi conti hanno già due persone. Se sei una di loro, per esempio con un telefono nuovo, scegli chi sei.</p>
+    <div class="who" id="full-choices"></div>
   </section>
 
   <section id="view-name" class="welcome" hidden>
@@ -120,6 +161,7 @@
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script src="logic.js"></script>
+<script src="store.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
