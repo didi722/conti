@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Conti di casa</title>
+<meta name="claude:search" content="Piccola app per due persone che dividono le spese di casa, come Splitwise ma solo per una coppia. Si inseriscono le spese con importo, chi ha pagato e come dividerle; la pagina calcola chi deve quanto all'altro e un pulsante segna tutto come saldato, con uno storico dei saldi. Scheda scura con il saldo in grande, due colori per le due persone.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Figtree:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<header class="top">
+  <span class="brand"><span class="mark" aria-hidden="true"><i></i><i></i></span>conti</span>
+</header>
+
+<main class="wrap main">
+  <section id="view-loading" class="center" aria-live="polite">
+    <div class="skeleton"></div>
+    <p>Apro i conti…</p>
+    <p id="loading-note" hidden>Ci sto mettendo più del solito. Controlla la connessione.</p>
+  </section>
+
+  <section id="view-fatal" class="center" hidden>
+    <h1 id="fatal-title">Non riesco ad aprire i conti</h1>
+    <p id="fatal-text"></p>
+  </section>
+
+  <section id="view-full" class="center" hidden>
+    <h1>Qui c’è già una coppia</h1>
+    <p>Questi conti sono per due persone e i posti sono già presi.</p>
+  </section>
+
+  <section id="view-name" class="welcome" hidden>
+    <span class="mark" aria-hidden="true"><i></i><i></i></span>
+    <h1>Come ti chiami?</h1>
+    <p>Il nome compare accanto alle spese che paghi e lo vede solo l’altra persona.</p>
+    <form id="name-form" novalidate>
+      <label class="sr" for="f-name">Il tuo nome</label>
+      <input class="input" id="f-name" type="text" maxlength="24" autocomplete="given-name" placeholder="Il tuo nome" enterkeyhint="done">
+      <p class="err" id="name-err" role="alert" hidden></p>
+      <button class="btn btn-primary btn-wide" id="name-save" type="submit">Entra</button>
+      <button class="btn-link" id="name-cancel" type="button" hidden>Annulla</button>
+    </form>
+  </section>
+
+  <div id="home" hidden></div>
+</main>
+
+<button class="fab" id="fab" type="button" hidden>
+  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+  Nuova spesa
+</button>
+
+<dialog id="sheet" aria-labelledby="sheet-title">
+  <form class="dlg" id="sheet-form" novalidate>
+    <div class="dlg-head">
+      <h2 id="sheet-title">Nuova spesa</h2>
+      <button class="icon-btn" id="sheet-close" type="button" aria-label="Chiudi">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+
+    <div class="amount">
+      <label class="sr" for="f-amount">Importo in euro</label>
+      <input id="f-amount" type="text" inputmode="decimal" autocomplete="off" placeholder="0,00" enterkeyhint="next">
+      <span class="euro" aria-hidden="true">€</span>
+    </div>
+
+    <div class="field">
+      <label for="f-title">Per cosa</label>
+      <input class="input" id="f-title" type="text" maxlength="60" autocomplete="off" placeholder="Spesa" enterkeyhint="done">
+      <div class="chips" id="chips"></div>
+    </div>
+
+    <fieldset class="field">
+      <legend>Chi ha pagato</legend>
+      <div class="choices">
+        <div class="choice"><input type="radio" name="paid" id="paid-me" value="me" checked><label for="paid-me"><span class="av a" id="av-me" aria-hidden="true"></span><span id="lbl-paid-me">Io</span></label></div>
+        <div class="choice"><input type="radio" name="paid" id="paid-other" value="other"><label for="paid-other"><span class="av b" id="av-other" aria-hidden="true"></span><span id="lbl-paid-other"></span></label></div>
+      </div>
+    </fieldset>
+
+    <fieldset class="field">
+      <legend>Come si divide</legend>
+      <div class="choices">
+        <div class="choice"><input type="radio" name="split" id="split-half" value="half" checked><label for="split-half">A metà</label></div>
+        <div class="choice"><input type="radio" name="split" id="split-full" value="full"><label for="split-full" id="lbl-split-full">Tutto per l’altro</label></div>
+      </div>
+    </fieldset>
+
+    <div class="date-row">
+      <label for="f-date">Data</label>
+      <input class="input" id="f-date" type="date">
+    </div>
+
+    <p class="preview" id="preview" aria-live="polite"></p>
+    <p class="err" id="sheet-err" role="alert" hidden></p>
+
+    <div class="dlg-actions">
+      <button class="btn btn-primary" id="sheet-save" type="submit">Aggiungi spesa</button>
+      <button class="btn-link danger" id="sheet-delete" type="button" hidden>Elimina spesa</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="settle-dlg" aria-labelledby="settle-title">
+  <div class="dlg">
+    <h2 class="settle-title" id="settle-title"></h2>
+    <p class="lead" id="settle-text"></p>
+    <div class="dlg-actions">
+      <button class="btn btn-primary" id="settle-yes" type="button">Sì, saldato</button>
+      <button class="btn btn-soft" id="settle-no" type="button">Non ancora</button>
+    </div>
+  </div>
+</dialog>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="logic.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
