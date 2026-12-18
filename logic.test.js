@@ -47,4 +47,51 @@ assert.deepEqual(r, { at: 123, by: 'lei', amount: 0, from: null, to: null, count
 assert.equal(L.ymdLocal(new Date(2026, 0, 5, 23, 59)), '2026-01-05');
 assert.equal(L.ymdLocal(new Date(2026, 11, 31, 0, 1)), '2026-12-31');
 
+// --- albero dei dati e flusso eventi
+let t = {};
+t = L.applyEvent(t, '/', { people: { u1: { name: 'A' } }, open: { e1: { amount: 100 } } }, false);
+assert.deepEqual(t, { people: { u1: { name: 'A' } }, open: { e1: { amount: 100 } } });
+t = L.applyEvent(t, '/open/e2', { amount: 200, extra: null }, false); // i null non si conservano
+assert.deepEqual(t.open.e2, { amount: 200 });
+t = L.applyEvent(t, '/', { 'open/e1': null, 'settlements/s1': { amount: 5, from: null, items: { e1: { amount: 100 } } } }, true); // scrittura su più percorsi
+assert.equal(t.open.e1, undefined);
+assert.deepEqual(t.settlements.s1, { amount: 5, items: { e1: { amount: 100 } } });
+t = L.applyEvent(t, '/open/e2', null, false); // cancellato l'ultimo: il ramo vuoto sparisce
+assert.equal('open' in t, false);
+t = L.applyEvent(t, '/', null, false);
+assert.deepEqual(t, {}); // il database vuoto è un oggetto vuoto
+t = L.applyEvent(t, '/settlements/s9/items/e1', { amount: 1 }, false);
+assert.deepEqual(t, { settlements: { s9: { items: { e1: { amount: 1 } } } } });
+t = L.applyEvent({}, '/nope/deep/path', null, false);
+assert.deepEqual(t, {}); // cancellare ciò che non c'è non crea rami
+
+// --- database e inviti
+assert.equal(L.normalizeDbUrl('https://conti-123-default-rtdb.europe-west1.firebasedatabase.app/'), 'https://conti-123-default-rtdb.europe-west1.firebasedatabase.app');
+assert.equal(L.normalizeDbUrl(' https://conti-123-default-rtdb.firebaseio.com/foo '), 'https://conti-123-default-rtdb.firebaseio.com');
+assert.equal(L.normalizeDbUrl('http://127.0.0.1:9000'), 'http://127.0.0.1:9000');
+for (const bad of ['', 'conti', 'https://example.com', 'https://evil.com/x.firebaseio.com', 'https://firebaseio.com.evil.com', 'http://conti.firebaseio.com', 'javascript:alert(1)']) {
+  assert.equal(L.normalizeDbUrl(bad), null, bad);
+}
+const cfg = { db: 'https://conti-123-default-rtdb.firebaseio.com', house: 'abcdefghij0123456789abcd' };
+const link = L.buildInvite('https://didi722.github.io/conti/#vecchio', cfg);
+assert.equal(link, 'https://didi722.github.io/conti/#db=https%3A%2F%2Fconti-123-default-rtdb.firebaseio.com&h=abcdefghij0123456789abcd');
+assert.deepEqual(L.parseInvite(link), cfg);
+assert.deepEqual(L.parseInvite(link.split('#')[1]), cfg); // anche solo la parte dopo #
+assert.equal(L.parseInvite('https://x.it/#db=https%3A%2F%2Fevil.com&h=abcdefghij0123456789abcd'), null);
+assert.equal(L.parseInvite('https://x.it/#db=https%3A%2F%2Fa.firebaseio.com&h=corta'), null);
+assert.equal(L.parseInvite(''), null);
+
+// --- identificativi
+const rand = (a) => require('node:crypto').getRandomValues(a);
+const ids = new Set(Array.from({ length: 500 }, () => L.newId(24, rand)));
+assert.equal(ids.size, 500);
+for (const id of ids) assert.match(id, /^[a-z0-9]{24}$/);
+assert.equal(L.newId(4, rand).length, 4);
+
+// stessa chiave per le stesse spese in qualunque ordine, diversa se cambiano
+assert.equal(L.settlementKey(['e1', 'e2', 'e3']), L.settlementKey(['e3', 'e1', 'e2']));
+assert.notEqual(L.settlementKey(['e1', 'e2']), L.settlementKey(['e1', 'e3']));
+assert.notEqual(L.settlementKey(['e1']), L.settlementKey(['e1', 'e2']));
+assert.match(L.settlementKey(['e1']), /^s[a-z0-9]+$/);
+
 console.log('logic.test.js: tutto ok');

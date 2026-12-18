@@ -1,6 +1,4 @@
-/* Conti di casa
-   Layout: una colonna stretta. Una scheda scura con il saldo apre la pagina, sotto le spese da saldare,
-   un solo pulsante a pillola in basso per aggiungerne una. Due colori fissi, uno per persona (indaco, corallo). */
+/* Una colonna stretta: scheda scura con il saldo, spese sotto, pulsante a pillola in basso. Un colore per persona (indaco, corallo). */
 :root {
   --bg: #f1f0f7;
   --surface: #ffffff;
@@ -104,7 +102,6 @@ h1, h2, p { margin: 0; }
 .pill.minus { color: var(--hero-warn); }
 .pill.even { color: var(--hero-muted); }
 .hero-sub { font: 600 22px/1.2 var(--font-display); letter-spacing: -0.01em; }
-.hero-note { color: var(--hero-muted); font-size: 15px; max-width: 34ch; }
 .hero-amount { display: flex; align-items: baseline; gap: 2px; margin-top: -6px; font: 800 clamp(58px, 18vw, 80px)/0.98 var(--font-display); letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
 .hero-amount .dec { font-size: 0.5em; letter-spacing: -0.01em; opacity: 0.8; }
 .hero-amount .cur { font-size: 0.5em; margin-left: 0.18em; opacity: 0.8; }
@@ -188,7 +185,6 @@ button.row:active { background: var(--bg); }
 .welcome { display: grid; gap: 14px; padding: 44px 4px 0; }
 .welcome .mark { transform: scale(1.6); transform-origin: left center; margin-bottom: 14px; }
 .welcome h1 { font: 800 clamp(34px, 10vw, 44px)/1.05 var(--font-display); letter-spacing: -0.035em; }
-.welcome p { color: var(--muted); max-width: 36ch; }
 .welcome form { display: grid; gap: 12px; margin-top: 8px; }
 .err { font-size: 14.5px; font-weight: 600; color: var(--minus); }
 
@@ -212,7 +208,6 @@ dialog::backdrop { background: rgb(15 12 35 / 0.55); }
 .dlg-head h2 { font: 700 21px/1.2 var(--font-display); letter-spacing: -0.015em; }
 .dlg-actions { position: sticky; bottom: 0; display: grid; gap: 8px; justify-items: center; padding: 10px 0 max(20px, calc(12px + env(safe-area-inset-bottom))); background: var(--surface); }
 .dlg-actions .btn { width: 100%; }
-.dlg p.lead { color: var(--muted); }
 .settle-title { font: 800 28px/1.1 var(--font-display); letter-spacing: -0.03em; }
 
 .amount { display: flex; align-items: baseline; gap: 8px; min-width: 0; padding: 0 0 10px; border-bottom: 2px solid var(--line); }
@@ -230,11 +225,29 @@ dialog::backdrop { background: rgb(15 12 35 / 0.55); }
 .choice input:focus-visible + label { outline: 3px solid var(--focus); outline-offset: 2px; }
 .date-row { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 12px; }
 .date-row label { font-size: 13.5px; font-weight: 700; color: var(--muted); }
-.preview { padding: 12px 14px; border-radius: var(--r-md); background: var(--bg); color: var(--muted); font-size: 15px; font-weight: 600; }
-.preview.on { color: var(--ink); }
+.preview { padding: 12px 14px; border-radius: var(--r-md); background: var(--bg); font-size: 15px; font-weight: 600; }
 
 .toast { position: fixed; left: 50%; bottom: calc(92px + env(safe-area-inset-bottom)); z-index: 20; max-width: calc(100% - 32px); padding: 12px 18px; border-radius: 14px; background: var(--ink); color: var(--bg); font-weight: 600; font-size: 15px; text-align: center; opacity: 0; transform: translate(-50%, 12px); pointer-events: none; transition: opacity 0.2s ease, transform 0.2s ease; }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* prima configurazione */
+.setup { display: grid; gap: 16px; padding: 28px 0 0; }
+.setup h1 { font: 800 clamp(30px, 9vw, 38px)/1.05 var(--font-display); letter-spacing: -0.03em; }
+.steps { display: grid; gap: 14px; margin: 4px 0; padding: 0; list-style: none; counter-reset: step; }
+.steps li { position: relative; padding: 14px 16px 14px 56px; border-radius: 18px; background: var(--surface); counter-increment: step; }
+.steps li::before { content: counter(step); position: absolute; left: 14px; top: 12px; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--primary-bg); color: var(--primary-ink); font: 700 14px/1 var(--font-display); }
+.steps a { color: var(--ink); font-weight: 600; text-underline-offset: 3px; }
+.steps .btn { margin-top: 2px; }
+.code { max-width: 100%; margin: 10px 0; padding: 12px 14px; overflow-x: auto; border-radius: 12px; background: var(--bg); color: var(--ink); font: 500 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre; }
+.btn-small { min-height: 40px; padding: 0 16px; border-radius: 12px; font-size: 15px; }
+.setup form, .invite-box form { display: grid; gap: 12px; }
+.invite-box { padding: 4px 0; color: var(--muted); font-size: 15px; }
+.invite-box summary { cursor: pointer; padding: 10px 0; font-weight: 600; color: var(--ink); }
+.invite-actions { display: grid; gap: 10px; margin-top: 6px; }
+.btn-ghost-hero { width: 100%; background: rgb(255 255 255 / 0.12); color: var(--hero-ink); }
+.who { display: grid; gap: 10px; width: 100%; max-width: 320px; }
+.who .btn { justify-content: flex-start; gap: 12px; background: var(--surface); box-shadow: 0 1px 0 var(--line); }
+.who .av { width: 34px; height: 34px; font-size: 15px; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }

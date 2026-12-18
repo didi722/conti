@@ -1,16 +1,16 @@
-/* Conti di casa: interfaccia e salvataggio.
-   Dati nel database condiviso della pagina (capacità `db`), identità con `user`.
-     people/{id}      { name, joinedAt }                                  una per persona, massimo due
-     expenses/{id}    { title, amount, paidBy, split, date, open, settlementId, createdAt, createdBy }
-     settlements/{id} { at, by, amount, from, to, count }                 uno per ogni "saldato"
-     meta/lock        lease breve per non saldare in due nello stesso momento
-   Gli importi sono centesimi interi. La logica dei soldi sta in logic.js. */
+/* Dati in houses/<casa>:
+     people/<id>       { name, joinedAt }
+     open/<id>         { title, amount, paidBy, split, date, createdAt, createdBy }
+     settlements/<id>  { at, by, amount, from, to, count, items: { <id>: spesa } }
+   Importi in centesimi. Chi sei lo ricorda il telefono (localStorage). */
 (function () {
   'use strict';
 
   const L = window.ContiLogic;
+  const Store = window.ContiStore;
   const $ = (sel, root = document) => root.querySelector(sel);
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const rand = (a) => crypto.getRandomValues(a);
 
   const EUR = new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' });
   const fmt = (cents) => EUR.format(cents / 100);
@@ -26,26 +26,27 @@
 
   const CHIPS = ['Spesa', 'Affitto', 'Luce', 'Gas', 'Internet', 'Cena fuori'];
 
+  const lsGet = (k) => { try { return localStorage.getItem(k); } catch (_) { return null; } };
+  const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (_) { /* archivio bloccato: si riconfigura a ogni apertura */ } };
+  const lsDel = (k) => { try { localStorage.removeItem(k); } catch (_) { /* niente da togliere */ } };
+  const CFG_KEY = 'conti.cfg';
+  const uidKey = (house) => 'conti.uid.' + house;
+  const loadCfg = () => L.parseInvite(lsGet(CFG_KEY) || '');
+  const saveCfg = (cfg) => lsSet(CFG_KEY, L.buildInvite('', cfg).slice(1));
+
   const S = {
-    db: null, user: null, me: null, canWrite: true,
-    people: [], peopleReady: false, peopleFresh: false,
-    open: [], openLoaded: false,
-    settlements: [],
-    history: {}, expanded: new Set(), historyOpen: false,
-    renaming: false, nameInit: false,
-    busy: false, slow: false, error: null, fatal: null,
+    cfg: null, store: null, me: null,
+    needSetup: false, status: 'connecting', loaded: false, slow: false,
+    tree: {}, people: [], open: [], settlements: [],
+    expanded: new Set(), historyOpen: false,
+    renaming: false, nameInit: false, busy: false,
     editId: null, formOpen: false, delArmed: false, confirmReopen: null,
-    pendingForm: null,
   };
 
-  const col = (name) => S.db.collection(name);
-  const docRef = (path) => S.db.doc(path);
-
-  /* ---------- persone ---------- */
   const sortedPeople = () => [...S.people].sort((a, b) => (a.joinedAt || 0) - (b.joinedAt || 0) || (a.id < b.id ? -1 : 1));
-  const meP = () => S.people.find((p) => p.id === S.me) || null;
+  const meP = () => (S.me && S.people.find((p) => p.id === S.me)) || null;
   const otherP = () => sortedPeople().find((p) => p.id !== S.me) || null;
-  // il colore dipende solo dall'ordine di arrivo: lo stesso su entrambi i telefoni
+  // colore per ordine di arrivo: uguale su entrambi i telefoni
   const colorOf = (id) => (sortedPeople().findIndex((p) => p.id === id) === 1 ? 'b' : 'a');
   const nameOf = (id) => (id === S.me ? 'Tu' : (S.people.find((p) => p.id === id) || {}).name || 'L’altra persona');
   const initial = (name) => ([...String(name || '?').trim()][0] || '?').toUpperCase();
@@ -53,8 +54,8 @@
     const p = S.people.find((x) => x.id === id);
     return `<span class="av ${colorOf(id)}" aria-hidden="true">${esc(initial(p && p.name))}</span>`;
   };
+  const inviteLink = () => L.buildInvite(location.href, S.cfg);
 
-  /* ---------- date ---------- */
   const todayYmd = () => L.ymdLocal(new Date());
   function dayLabel(ymd) {
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd || '');
@@ -69,8 +70,8 @@
     return new Intl.DateTimeFormat('it-IT', opts).format(d);
   }
   const byDateDesc = (a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt || 0) - (a.createdAt || 0);
+  const stripId = (e) => { const { id, ...rest } = e; return rest; };
 
-  /* ---------- messaggi ---------- */
   let toastTimer = 0;
   function toast(msg, ms = 3200) {
     const el = $('#toast');
@@ -80,18 +81,31 @@
     toastTimer = setTimeout(() => el.classList.remove('show'), ms);
   }
 
-  /* ---------- disegno ---------- */
+  async function copyText(text) {
+    try { await navigator.clipboard.writeText(text); return true; } catch (_) { /* si prova il vecchio metodo */ }
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.className = 'sr';
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (_) { ok = false; }
+    ta.remove();
+    return ok;
+  }
+
   let raf = 0;
   function render() {
     if (raf) return;
     raf = requestAnimationFrame(() => { raf = 0; paint(); });
   }
 
-  const VIEWS = { loading: '#view-loading', fatal: '#view-fatal', name: '#view-name', full: '#view-full', home: '#home' };
+  const VIEWS = { loading: '#view-loading', setup: '#view-setup', fatal: '#view-fatal', name: '#view-name', full: '#view-full', home: '#home' };
 
   function currentStatus() {
-    if (S.fatal) return 'fatal';
-    if (!S.peopleReady) return 'loading';
+    if (S.needSetup) return 'setup';
+    if (!S.loaded) return S.status === 'denied' ? 'fatal' : 'loading';
     if (S.renaming) return 'name';
     if (meP()) return 'home';
     if (S.people.length >= 2) return 'full';
@@ -101,12 +115,12 @@
   function paint() {
     const st = currentStatus();
     for (const [key, sel] of Object.entries(VIEWS)) $(sel).hidden = key !== st;
-    $('#fab').hidden = !(st === 'home' && otherP() && S.canWrite);
+    $('#fab').hidden = !(st === 'home' && otherP());
 
     if (st === 'loading') $('#loading-note').hidden = !S.slow;
-    if (st === 'fatal') { $('#fatal-title').textContent = S.fatal.title; $('#fatal-text').textContent = S.fatal.text; }
     if (st === 'name') paintName(); else S.nameInit = false;
-    if (st === 'home') { paintHome(); maybeRestoreForm(); }
+    if (st === 'full') paintFull();
+    if (st === 'home') paintHome();
   }
 
   function paintName() {
@@ -120,6 +134,10 @@
     }
   }
 
+  function paintFull() {
+    $('#full-choices').innerHTML = sortedPeople().map((p) => `<button class="btn btn-soft" type="button" data-claim="${esc(p.id)}"><span class="av ${colorOf(p.id)}" aria-hidden="true">${esc(initial(p.name))}</span>Sono ${esc(p.name)}</button>`).join('');
+  }
+
   function paintHome() {
     const home = $('#home');
     const active = document.activeElement;
@@ -130,14 +148,13 @@
     const sum = L.summarize(S.open, S.me);
     let html = '<div class="stack">';
 
-    if (S.error) html += '<div class="banner" role="alert">I conti non sono raggiungibili in questo momento. Riprova tra poco.</div>';
-    else if (S.slow && !(S.peopleFresh && S.openLoaded)) html += '<div class="banner">Sto ancora cercando di raggiungere i dati, potrebbero non essere aggiornati.</div>';
-    if (!S.canWrite) html += '<div class="banner">Puoi solo guardare i conti. Per aggiungere spese serve il permesso di modifica.</div>';
+    if (S.status === 'denied') html += '<div class="banner" role="alert">Accesso negato dal database. Controlla le regole su Firebase.</div>';
+    else if (S.status === 'offline') html += '<div class="banner">Sei offline. Vedi l’ultima copia salvata.</div>';
 
     html += o ? heroHtml(sum, o) : waitingHtml();
     if (o) html += listHtml(sum);
     html += historyHtml();
-    html += `<p class="foot"><span>Sei <b>${esc(meP().name)}</b></span><button class="btn-link" type="button" data-act="rename">Cambia nome</button></p>`;
+    html += `<p class="foot"><span>Sei <b>${esc(meP().name)}</b></span><button class="btn-link" type="button" data-act="rename">Cambia nome</button><button class="btn-link" type="button" data-act="copy-link">Link d’invito</button></p>`;
     html += '</div>';
 
     home.innerHTML = html;
@@ -154,8 +171,11 @@
   function waitingHtml() {
     return `<section class="hero">
       <div class="hero-top"><span class="pill even">In attesa</span></div>
-      <p class="hero-sub">Manca l’altra persona</p>
-      <p class="hero-note">Condividi questa pagina con l’altra persona dal tasto in alto. Appena la apre e scrive il proprio nome, potete iniziare.</p>
+      <p class="hero-sub">Manda il link all’altra persona</p>
+      <div class="invite-actions">
+        <button class="btn btn-hero" type="button" data-act="copy-link">Copia il link</button>
+        ${navigator.share ? '<button class="btn btn-ghost-hero" type="button" data-act="share-link">Condividi…</button>' : ''}
+      </div>
     </section>`;
   }
 
@@ -166,7 +186,6 @@
       return `<section class="hero">
         <div class="hero-top"><span class="pill even">Tutto saldato</span></div>
         <p class="hero-even">Siete pari</p>
-        <p class="hero-note">Nessuna spesa da saldare. Quando qualcuno paga qualcosa, aggiungila con il tasto in basso.</p>
       </section>`;
     }
     const net = sum.net;
@@ -200,13 +219,12 @@
       <div class="split-legend">${sides.map((s) => `<span class="lg"><i class="dot ${colorOf(s.id)}"></i>${esc(nameOf(s.id))} <b>${esc(fmt(s.paid))}</b></span>`).join('')}</div>
     </div>`;
 
-    const dis = S.busy || !S.canWrite ? 'disabled' : '';
     return `<section class="hero">
       <div class="hero-top">${pill}<span class="hero-count">${countTxt}</span></div>
       <p class="hero-sub">${head}</p>
       ${big}
       ${bar}
-      <button class="btn btn-hero" type="button" data-act="settle" ${dis}>${S.busy ? 'Un attimo…' : 'Segna come saldato'}</button>
+      <button class="btn btn-hero" type="button" data-act="settle" ${S.busy ? 'disabled' : ''}>${S.busy ? 'Un attimo…' : 'Segna come saldato'}</button>
     </section>`;
   }
 
@@ -229,12 +247,11 @@
   }
 
   function listHtml(sum) {
-    if (!S.openLoaded && !S.open.length) return '<div class="skeleton"></div>';
-    if (!S.open.length) return ''; // la scheda in alto dice già "Siete pari"
+    if (!S.open.length) return '';
     const items = [...S.open].sort(byDateDesc);
     return `<section class="block">
       <div class="block-head"><h2>Da saldare</h2><span>Totale ${esc(fmt(sum.total))}</span></div>
-      <ul class="list">${items.map((e) => expenseRow(e, S.canWrite)).join('')}</ul>
+      <ul class="list">${items.map((e) => expenseRow(e, true)).join('')}</ul>
     </section>`;
   }
 
@@ -245,6 +262,8 @@
     if (s.from === S.me) return `Hai dato <b>${amt}</b> a ${esc(nameOf(s.to))}`;
     return `${esc(nameOf(s.from))} ha dato <b>${amt}</b> a ${esc(nameOf(s.to))}`;
   }
+
+  const itemsOf = (s) => validExpenses(s.items).sort(byDateDesc);
 
   function historyHtml() {
     if (!S.settlements.length) return '';
@@ -257,22 +276,21 @@
       html += '<ul class="list">';
       S.settlements.forEach((s, i) => {
         const open = S.expanded.has(s.id);
-        const h = S.history[s.id];
+        const items = itemsOf(s);
         let body = '';
         if (open) {
-          if (!h || h.state === 'loading') body = '<p class="hist-note">Carico le spese…</p>';
-          else if (h.state === 'error') body = '<p class="hist-note">Non riesco a caricare le spese di questo saldo.</p>';
-          else body = `<ul class="list">${h.items.map((e) => expenseRow(e, false)).join('')}</ul>`;
-          if (i === 0 && S.canWrite) {
+          body = `<ul class="list">${items.map((e) => expenseRow(e, false)).join('')}</ul>`;
+          if (i === 0) {
             const armed = S.confirmReopen === s.id;
             body += `<div class="hist-foot"><button class="btn-link ${armed ? 'danger armed' : ''}" type="button" data-act="reopen" data-sid="${esc(s.id)}" ${S.busy ? 'disabled' : ''}>${armed ? 'Tocca ancora per riaprire' : 'Riapri questo saldo'}</button></div>`;
           }
         }
+        const count = s.count || items.length;
         html += `<li>
           <button class="hist-head" type="button" data-act="toggle-hist" data-sid="${esc(s.id)}" aria-expanded="${open}">
             <span class="hist-date">${esc(dayLabel(L.ymdLocal(new Date(s.at || 0))))}</span>
             <span class="hist-text">${settlementText(s)}</span>
-            <span class="hist-count">${s.count || 0} ${s.count === 1 ? 'spesa' : 'spese'}</span><i class="chev" aria-hidden="true"></i>
+            <span class="hist-count">${count} ${count === 1 ? 'spesa' : 'spese'}</span><i class="chev" aria-hidden="true"></i>
           </button>
           ${open ? `<div class="hist-body">${body}</div>` : ''}
         </li>`;
@@ -282,8 +300,102 @@
     return html + '</section>';
   }
 
-  /* ---------- clic nella pagina ---------- */
-  $('#home').addEventListener('click', (ev) => {
+  function validExpenses(map) {
+    return Object.entries(map || {})
+      .map(([id, e]) => ({ id, ...e }))
+      .filter((e) => e && typeof e.amount === 'number' && e.amount > 0 && typeof e.paidBy === 'string');
+  }
+
+  function onTree(tree) {
+    S.tree = tree;
+    S.people = Object.entries(tree.people || {}).filter(([, p]) => p && typeof p.name === 'string').map(([id, p]) => ({ id, ...p }));
+    S.open = validExpenses(tree.open).map((e) => ({ ...e, title: String(e.title == null ? 'Spesa' : e.title) }));
+    S.settlements = Object.entries(tree.settlements || {}).filter(([, s]) => s && typeof s === 'object').map(([id, s]) => ({ id, ...s })).sort((a, b) => (b.at || 0) - (a.at || 0));
+    const ids = new Set(S.settlements.map((s) => s.id));
+    for (const id of [...S.expanded]) if (!ids.has(id)) S.expanded.delete(id);
+    S.loaded = true;
+    render();
+  }
+
+  function onStatus(status) {
+    S.status = status;
+    render();
+  }
+
+  function connectHouse(cfg) {
+    if (S.store) S.store.stop();
+    S.cfg = cfg;
+    S.needSetup = false;
+    S.loaded = false;
+    S.me = lsGet(uidKey(cfg.house));
+    S.store = Store.createStore(cfg, { onTree, onStatus });
+    S.store.start();
+    clearTimeout(S.slowTimer);
+    S.slowTimer = setTimeout(() => { S.slow = true; render(); }, 10000);
+    render();
+  }
+
+  const RULES = `{
+  "rules": {
+    "houses": {
+      "$house": {
+        ".read": "$house.length >= 20",
+        ".write": "$house.length >= 20"
+      }
+    }
+  }
+}`;
+  $('#rules').textContent = RULES;
+  $('#copy-rules').addEventListener('click', async () => toast((await copyText(RULES)) ? 'Regole copiate' : 'Copia non riuscita'));
+
+  function adopt(cfg) {
+    saveCfg(cfg);
+    history.replaceState(null, '', L.buildInvite(location.href, cfg)); // il link resta nella barra: "Aggiungi a Home" lo salva
+    connectHouse(cfg);
+  }
+
+  $('#setup-form').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const err = $('#setup-err');
+    const btn = $('#setup-save');
+    const fail = (msg) => { err.textContent = msg; err.hidden = false; };
+    err.hidden = true;
+    const db = L.normalizeDbUrl($('#f-db').value);
+    if (!db) { fail('Indirizzo non valido: deve finire con firebasedatabase.app o firebaseio.com.'); return; }
+    const cfg = { db, house: L.newId(24, rand) };
+    btn.disabled = true;
+    btn.textContent = 'Controllo…';
+    const r = await Store.probe(cfg);
+    btn.disabled = false;
+    btn.textContent = 'Collega e inizia';
+    if (r === 'denied') { fail('Accesso negato: pubblica le regole (punto 3).'); return; }
+    if (r === 'unreachable') { fail('Database non raggiungibile.'); return; }
+    adopt(cfg);
+  });
+
+  $('#invite-form').addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const err = $('#invite-err');
+    const cfg = L.parseInvite($('#f-invite').value);
+    if (!cfg) { err.textContent = 'Link non valido.'; err.hidden = false; return; }
+    err.hidden = true;
+    adopt(cfg);
+  });
+
+  $('#fatal-reset').addEventListener('click', () => {
+    lsDel(CFG_KEY);
+    history.replaceState(null, '', location.pathname + location.search);
+    if (S.store) S.store.stop();
+    S.store = null; S.cfg = null; S.needSetup = true; S.status = 'connecting';
+    render();
+  });
+
+  window.addEventListener('hashchange', () => {
+    const cfg = L.parseInvite(location.hash);
+    if (cfg && (!S.cfg || cfg.house !== S.cfg.house)) { saveCfg(cfg); location.reload(); }
+  });
+
+  $('#home').addEventListener('click', async (ev) => {
     const t = ev.target.closest('[data-act]');
     if (!t) return;
     switch (t.dataset.act) {
@@ -294,46 +406,45 @@
       }
       case 'settle': openSettleDialog(); break;
       case 'toggle-history': S.historyOpen = !S.historyOpen; render(); break;
-      case 'toggle-hist': toggleHist(t.dataset.sid); break;
+      case 'toggle-hist':
+        if (S.expanded.has(t.dataset.sid)) S.expanded.delete(t.dataset.sid); else S.expanded.add(t.dataset.sid);
+        render();
+        break;
       case 'reopen': reopenClick(t.dataset.sid); break;
       case 'rename': S.renaming = true; S.nameInit = false; render(); break;
+      case 'copy-link': toast((await copyText(inviteLink())) ? 'Link copiato' : 'Copia non riuscita'); break;
+      case 'share-link':
+        try { await navigator.share({ title: 'Conti di casa', text: 'Dividiamo qui le spese di casa:', url: inviteLink() }); } catch (_) { /* annullato */ }
+        break;
     }
   });
   $('#fab').addEventListener('click', () => openSheet(null));
 
-  async function toggleHist(sid) {
-    if (S.expanded.has(sid)) { S.expanded.delete(sid); render(); return; }
-    S.expanded.add(sid);
-    if (!S.history[sid] || S.history[sid].state === 'error') {
-      S.history[sid] = { state: 'loading', items: [] };
-      render();
-      try {
-        const snap = await col('expenses').where('settlementId', '==', sid).get();
-        S.history[sid] = { state: 'ready', items: snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort(byDateDesc) };
-      } catch (_) {
-        S.history[sid] = { state: 'error', items: [] };
-      }
-    }
+  $('#full-choices').addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-claim]');
+    if (!b) return;
+    S.me = b.dataset.claim;
+    lsSet(uidKey(S.cfg.house), S.me);
     render();
-  }
+  });
 
-  /* ---------- nome ---------- */
   $('#name-form').addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const name = $('#f-name').value.trim().slice(0, 24);
     const err = $('#name-err');
-    if (!name) { err.textContent = 'Scrivi il tuo nome per continuare.'; err.hidden = false; $('#f-name').focus(); return; }
+    if (!name) { err.textContent = 'Scrivi il tuo nome.'; err.hidden = false; $('#f-name').focus(); return; }
     if (!meP() && S.people.length >= 2) { S.renaming = false; render(); return; }
     const btn = $('#name-save');
     btn.disabled = true;
     try {
-      if (meP()) await docRef('people/' + S.me).update({ name });
-      else await docRef('people/' + S.me).set({ name, joinedAt: Date.now() });
+      if (!S.me) { S.me = L.newId(16, rand); lsSet(uidKey(S.cfg.house), S.me); }
+      if (meP()) await S.store.patch({ ['people/' + S.me + '/name']: name });
+      else await S.store.patch({ ['people/' + S.me]: { name, joinedAt: Date.now() } });
       S.renaming = false;
       S.nameInit = false;
       render();
     } catch (_) {
-      err.textContent = 'Non sono riuscito a salvare. Riprova.';
+      err.textContent = 'Non salvato. Riprova.';
       err.hidden = false;
     } finally {
       btn.disabled = false;
@@ -341,7 +452,6 @@
   });
   $('#name-cancel').addEventListener('click', () => { S.renaming = false; render(); });
 
-  /* ---------- finestra spesa ---------- */
   const sheet = $('#sheet');
   const f = {
     amount: $('#f-amount'), title: $('#f-title'), date: $('#f-date'),
@@ -395,7 +505,7 @@
 
     S.formOpen = true;
     if (!sheet.open) sheet.showModal();
-    f.amount.focus(); // dentro il gesto dell'utente, così sul telefono si apre subito la tastiera
+    f.amount.focus(); // nel gesto dell'utente: sul telefono apre la tastiera
   }
 
   function updateSheetUi() {
@@ -404,14 +514,10 @@
     const payerMe = f.paidMe.checked;
     $('#lbl-split-full').textContent = payerMe ? `Tutto per ${o.name}` : 'Tutto per me';
     const cents = L.parseAmount(f.amount.value);
-    if (!cents) {
-      f.preview.textContent = 'Scrivi l’importo per vedere come si divide.';
-      f.preview.classList.remove('on');
-      return;
-    }
+    f.preview.hidden = !cents;
+    if (!cents) return;
     const owed = f.splitFull.checked ? cents : Math.round(cents / 2);
-    f.preview.textContent = payerMe ? `${o.name} ti deve ${fmt(owed)} per questa spesa.` : `Devi ${fmt(owed)} a ${o.name} per questa spesa.`;
-    f.preview.classList.add('on');
+    f.preview.textContent = payerMe ? `${o.name} ti deve ${fmt(owed)}` : `Devi ${fmt(owed)} a ${o.name}`;
   }
   for (const el of [f.amount, f.title, f.paidMe, f.paidOther, f.splitHalf, f.splitFull]) el.addEventListener('input', updateSheetUi);
   for (const el of [f.paidMe, f.paidOther, f.splitHalf, f.splitFull]) el.addEventListener('change', updateSheetUi);
@@ -426,7 +532,7 @@
     const o = otherP();
     const cents = L.parseAmount(f.amount.value);
     if (!cents) {
-      f.err.textContent = 'Scrivi un importo valido, per esempio 12,50.';
+      f.err.textContent = 'Importo non valido.';
       f.err.hidden = false;
       f.amount.focus();
       return;
@@ -443,15 +549,15 @@
     closeSheet();
     try {
       if (id) {
-        if (!S.open.some((e) => e.id === id)) { toast('Questa spesa è già stata saldata, non si può più modificare.'); return; }
-        await docRef('expenses/' + id).update(payload);
-        toast('Spesa aggiornata');
+        const old = S.open.find((e) => e.id === id);
+        if (!old) { toast('Spesa già saldata.'); return; }
+        await S.store.patch({ ['open/' + id]: { ...stripId(old), ...payload } });
       } else {
-        await col('expenses').doc().set({ ...payload, open: true, settlementId: null, createdAt: Date.now(), createdBy: S.me });
-        toast('Spesa aggiunta');
+        const newId = 'e' + Date.now().toString(36) + L.newId(4, rand);
+        await S.store.patch({ ['open/' + newId]: { ...payload, createdAt: Date.now(), createdBy: S.me } });
       }
     } catch (_) {
-      toast('Non sono riuscito a salvare. Riprova.');
+      toast('Non salvata. Riprova.');
       openSheet(raw);
     }
   });
@@ -471,11 +577,10 @@
     }
     const id = S.editId;
     closeSheet();
-    try { await docRef('expenses/' + id).delete(); toast('Spesa eliminata'); }
-    catch (_) { toast('Non sono riuscito a eliminare. Riprova.'); }
+    try { await S.store.patch({ ['open/' + id]: null }); }
+    catch (_) { toast('Non eliminata. Riprova.'); }
   });
 
-  /* ---------- saldare ---------- */
   const settleDlg = $('#settle-dlg');
   function openSettleDialog() {
     const o = otherP();
@@ -484,58 +589,29 @@
     const amt = fmt(Math.abs(sum.net));
     const n = sum.count;
     $('#settle-title').textContent = sum.net > 0 ? `${o.name} ti ha dato ${amt}?` : sum.net < 0 ? `Hai dato ${amt} a ${o.name}?` : (n === 1 ? 'Chiudere questa spesa?' : `Chiudere queste ${n} spese?`);
-    $('#settle-text').textContent = `${n === 1 ? 'La spesa passa' : `Le ${n} spese passano`} nello storico e il conto riparte da zero.`;
     settleDlg.showModal();
   }
   $('#settle-no').addEventListener('click', () => settleDlg.close());
   settleDlg.addEventListener('click', (ev) => { if (ev.target === settleDlg) settleDlg.close(); });
   $('#settle-yes').addEventListener('click', () => { settleDlg.close(); settle(); });
 
-  // Un solo "saldato" alla volta, anche se lo toccate in due insieme.
-  async function withLease(fn) {
-    let lease = { acquired: true };
-    try { lease = await docRef('meta/lock').acquire({ holder: S.me, ttlMs: 20000 }); } catch (_) { /* senza lease si prosegue */ }
-    if (!lease.acquired) { toast('L’altra persona sta salvando in questo momento. Riprova tra qualche secondo.', 4200); return false; }
-    await fn();
-    return true;
-  }
-
-  async function pool(items, size, fn) {
-    let i = 0;
-    const run = async () => { while (i < items.length) { const it = items[i++]; await fn(it); } };
-    await Promise.all(Array.from({ length: Math.min(size, items.length) }, run));
-  }
-
+  // Scrittura unica (atomica). La chiave del saldo deriva dalle spese: due "saldato" insieme scrivono lo stesso record.
   async function settle() {
-    if (S.busy) return;
     const o = otherP();
-    if (!o) return;
+    if (S.busy || !o || !S.open.length) return;
     S.busy = true;
     render();
     try {
-      await withLease(async () => {
-        // elenco fresco dal database, non quello a schermo: l'altra persona potrebbe aver appena saldato
-        const snap = await col('expenses').where('open', '==', true).get();
-        const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-        if (!list.length) { toast('Non c’è niente da saldare.'); return; }
-        const sid = col('settlements').doc().id;
-        const done = [];
-        let failed = 0;
-        await pool(list, 4, async (e) => {
-          try { await docRef('expenses/' + e.id).update({ open: false, settlementId: sid }); done.push(e); }
-          catch (_) { failed++; }
-        });
-        if (done.length) {
-          // il record dello storico descrive solo le spese davvero chiuse
-          const rec = L.settlementRecord(done, S.me, o.id, Date.now(), S.me);
-          try { await docRef('settlements/' + sid).set(rec); }
-          catch (_) { await docRef('settlements/' + sid).set(rec); }
-        }
-        if (failed) toast(`${failed} ${failed === 1 ? 'spesa non è stata saldata' : 'spese non sono state saldate'}. Riprova.`, 4200);
-        else toast('Saldato. Il conto riparte da zero.');
-      });
+      const list = S.open.slice();
+      const sid = L.settlementKey(list.map((e) => e.id));
+      const rec = L.settlementRecord(list, S.me, o.id, Date.now(), S.me);
+      rec.items = Object.fromEntries(list.map((e) => [e.id, stripId(e)]));
+      const updates = { ['settlements/' + sid]: rec };
+      for (const e of list) updates['open/' + e.id] = null;
+      await S.store.patch(updates);
+      toast('Saldato');
     } catch (_) {
-      toast('Non sono riuscito a salvare. Controlla la connessione e riprova.', 4200);
+      toast('Non salvato. Controlla la connessione.', 4200);
     } finally {
       S.busy = false;
       render();
@@ -554,87 +630,31 @@
   }
 
   async function reopen(sid) {
-    if (S.busy) return;
+    const s = S.settlements.find((x) => x.id === sid);
+    if (S.busy || !s) return;
     S.busy = true;
     render();
     try {
-      await withLease(async () => {
-        const snap = await col('expenses').where('settlementId', '==', sid).get();
-        let failed = 0;
-        await pool(snap.docs, 4, async (d) => {
-          try { await docRef('expenses/' + d.id).update({ open: true, settlementId: null }); }
-          catch (_) { failed++; }
-        });
-        if (failed) { toast('Non sono riuscito a riaprire tutte le spese. Riprova.', 4200); return; }
-        await docRef('settlements/' + sid).delete();
-        delete S.history[sid];
-        S.expanded.delete(sid);
-        toast('Saldo riaperto: le spese sono di nuovo da saldare.');
-      });
+      const updates = { ['settlements/' + sid]: null };
+      for (const e of itemsOf(s)) updates['open/' + e.id] = stripId(e);
+      await S.store.patch(updates);
+      S.expanded.delete(sid);
+      toast('Saldo riaperto');
     } catch (_) {
-      toast('Non sono riuscito a riaprire il saldo. Riprova.', 4200);
+      toast('Saldo non riaperto. Riprova.', 4200);
     } finally {
       S.busy = false;
       render();
     }
   }
 
-  /* ---------- aggiornamento dopo una nuova versione della pagina ---------- */
-  function maybeRestoreForm() {
-    if (!S.pendingForm) return;
-    const form = S.pendingForm;
-    S.pendingForm = null;
-    if (otherP() && S.canWrite) openSheet(form);
+  function boot() {
+    const fromLink = L.parseInvite(location.hash);
+    if (fromLink) saveCfg(fromLink);
+    const cfg = fromLink || loadCfg();
+    if (!cfg) { S.needSetup = true; render(); return; }
+    if (!fromLink) history.replaceState(null, '', L.buildInvite(location.href, cfg));
+    connectHouse(cfg);
   }
-  const hot = window.claude && window.claude.hot;
-  if (hot && hot.snapshot) hot.snapshot(() => ({ form: S.formOpen ? rawForm() : null }));
-
-  /* ---------- avvio ---------- */
-  function fatal(title, text) { S.fatal = { title, text }; render(); }
-
-  async function start(restored) {
-    S.pendingForm = (restored && restored.form) || null;
-    render();
-    if (!window.claude || !window.claude.use) {
-      fatal('Apri i conti dal link', 'Questa pagina funziona solo aperta da Claude, con il tuo account.');
-      return;
-    }
-    setTimeout(() => { S.slow = true; render(); }, 10000);
-
-    let db = null, user = null;
-    try { [db, user] = await Promise.all([window.claude.use('db'), window.claude.use('user')]); } catch (_) { /* gestito sotto */ }
-    if (!db || !user) { fatal('Accedi per aprire i conti', 'Apri il link che ti è stato condiviso e accedi a Claude, poi ricarica la pagina.'); return; }
-    S.db = db;
-    S.user = user;
-    S.me = await user.id();
-    if (!S.me) { fatal('Non so chi sei', 'Accedi a Claude con il tuo account e riapri il link.'); return; }
-    try { S.canWrite = (await (user.can && user.can('data.write'))) !== false; } catch (_) { S.canWrite = true; }
-
-    const onErr = (e) => { S.error = (e && e.code) || 'unavailable'; render(); };
-
-    col('people').onSnapshot((snap) => {
-      S.people = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-      // una copia vecchia e vuota non basta per chiedere il nome: si aspetta la risposta vera
-      if (!snap.metadata.fromCache || snap.size > 0) S.peopleReady = true;
-      if (!snap.metadata.fromCache) S.peopleFresh = true;
-      render();
-    }, onErr);
-
-    col('expenses').where('open', '==', true).onSnapshot((snap) => {
-      S.open = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-      if (!snap.metadata.fromCache) S.openLoaded = true;
-      render();
-    }, onErr);
-
-    col('settlements').orderBy('at', 'desc').limit(60).onSnapshot((snap) => {
-      S.settlements = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-      const ids = new Set(S.settlements.map((s) => s.id));
-      for (const id of Object.keys(S.history)) if (!ids.has(id)) delete S.history[id];
-      for (const id of [...S.expanded]) if (!ids.has(id)) S.expanded.delete(id);
-      render();
-    }, onErr);
-  }
-
-  if (window.claude && window.claude.hot && window.claude.hot.ready) window.claude.hot.ready(start);
-  else start((window.claude && window.claude.hot && window.claude.hot.data) || {});
+  boot();
 })();
